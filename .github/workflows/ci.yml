@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # buf breaking needs the base branch history
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Lint
+        run: make lint
+
+      - name: Format
+        run: make check-format
+
+      # Only on PRs: compare the proposed contract with what is on main.
+      - name: Breaking changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE:$BASE"
+          go tool -modfile=tools/buf.mod buf breaking --against ".git#branch=$BASE"
+
+      - name: Generate
+        run: make generate

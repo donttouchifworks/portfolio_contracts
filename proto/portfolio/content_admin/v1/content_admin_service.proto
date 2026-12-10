@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package portfolio.content_admin.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/field_mask.proto";
+import "portfolio/content_admin/v1/technology.proto";
+
+// ContentAdminService edits the portfolio content. Only the admin calls it,
+// through gateway-admin; it is never exposed to the public.
+service ContentAdminService {
+  // GetTechnology returns a technology with its aliases and categories.
+  rpc GetTechnology(GetTechnologyRequest) returns (GetTechnologyResponse) {
+    option (google.api.http) = {get: "/v1/admin/technologies/{slug}"};
+  }
+
+  // ListTechnologies returns all technologies, without aliases and categories.
+  rpc ListTechnologies(ListTechnologiesRequest) returns (ListTechnologiesResponse) {
+    option (google.api.http) = {get: "/v1/admin/technologies"};
+  }
+
+  rpc CreateTechnology(CreateTechnologyRequest) returns (CreateTechnologyResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/technologies"
+      body: "technology"
+    };
+  }
+
+  // UpdateTechnology changes the fields named in update_mask.
+  rpc UpdateTechnology(UpdateTechnologyRequest) returns (UpdateTechnologyResponse) {
+    option (google.api.http) = {
+      patch: "/v1/admin/technologies/{slug}"
+      body: "technology"
+    };
+  }
+
+  // DeleteTechnology fails with FAILED_PRECONDITION while projects or employments use it.
+  rpc DeleteTechnology(DeleteTechnologyRequest) returns (DeleteTechnologyResponse) {
+    option (google.api.http) = {delete: "/v1/admin/technologies/{slug}"};
+  }
+}
+
+message GetTechnologyRequest {
+  string slug = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message GetTechnologyResponse {
+  Technology technology = 1;
+}
+
+message ListTechnologiesRequest {}
+
+message ListTechnologiesResponse {
+  repeated Technology technologies = 1;
+}
+
+message CreateTechnologyRequest {
+  Technology technology = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CreateTechnologyResponse {
+  Technology technology = 1;
+}
+
+message UpdateTechnologyRequest {
+  // Current slug. technology.slug may carry a new one when "slug" is in update_mask.
+  string slug = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // New values and the etag the client read.
+  Technology technology = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // Fields to change, e.g. ["notes", "aliases"]; "*" replaces every editable field.
+  google.protobuf.FieldMask update_mask = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+message UpdateTechnologyResponse {
+  Technology technology = 1;
+}
+
+message DeleteTechnologyRequest {
+  string slug = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The etag the client read. Delete has no resource body, so it carries its own (AIP-154).
+  string etag = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message DeleteTechnologyResponse {}

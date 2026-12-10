@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package portfolio.content_admin.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+
+// Technology is a language, framework, tool or platform Denys has worked with,
+// as the admin sees and edits it.
+// Validation rules are enforced by the content service; violations come back as
+// INVALID_ARGUMENT with google.rpc.ErrorInfo and google.rpc.BadRequest details.
+message Technology {
+  // URL-safe identifier, e.g. "go", "postgresql": lowercase letters and digits,
+  // words separated by single hyphens, at most 64 characters. Unique.
+  string slug = 1;
+
+  // Display name, e.g. "PostgreSQL", 1-100 characters. Unique case-insensitively,
+  // also against the aliases of other technologies.
+  string name = 2;
+
+  // What the technology is, one line. Required: the agent must not guess from the name.
+  string description = 3;
+
+  // Own experience outside employments and projects, with an honest level. Optional.
+  // Treat as public: anything the agent sees can be extracted from it.
+  string notes = 4;
+
+  // Logo path in media storage, "logos/<slug>.svg|png|webp". Empty if there is no logo.
+  string logo_path = 5;
+
+  // Other names the agent should recognise, e.g. "Postgres", "PG". Stored lowercase,
+  // unique, sorted; an alias equal to the name is dropped.
+  repeated string aliases = 6;
+
+  // Slugs of the categories this technology belongs to, e.g. "backend", "3d-web".
+  repeated string category_slugs = 7;
+
+  google.protobuf.Timestamp create_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp update_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Version token, quoted per RFC 7232, e.g. "\"3\"". Send it back unchanged on update;
+  // a mismatch fails with FAILED_PRECONDITION. No field behavior, per AIP-154.
+  string etag = 10;
+}
