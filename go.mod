@@ -9,6 +9,8 @@ tool (
 	google.golang.org/protobuf/cmd/protoc-gen-go
 )
 
+require golang.org/x/mod v0.44.0
+
 require (
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
