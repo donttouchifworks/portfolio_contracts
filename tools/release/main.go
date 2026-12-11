@@ -1,7 +1,7 @@
 // Command release builds the packages of one contract cluster and lays them out
-// as a static registry: a GOPROXY tree plus go-import pages.
+// as a static registry: GOPROXY trees, go-import pages and OpenAPI specs.
 //
-//	go run ./tools/release -cluster content_admin -version v0.1.0 -out dist
+//	go run ./tools/release -cluster content_admin -version v0.1.1 -out ../portfolio_contracts_pages
 package main
 
 import (
@@ -25,14 +25,16 @@ import (
 const (
 	// Host of the registry and prefix of every contract module path.
 	registryHost = "contracts.lavrentiev.cloud"
+	// Proto files of a cluster live in <protoRoot>/<cluster>/v1.
+	protoRoot = "proto/portfolio"
 	// Minimum Go version required from consumers of the generated modules.
 	goVersion = "1.24"
 )
 
 func main() {
 	cluster := flag.String("cluster", "", "contract cluster, e.g. content_admin")
-	version := flag.String("version", "", "semantic version, e.g. v0.1.0")
-	out := flag.String("out", "dist", "output directory: the root of the registry site")
+	version := flag.String("version", "", "semantic version, e.g. v0.1.1 or v0.1.1-my-branch.1")
+	out := flag.String("out", "dist", "registry site root: a scratch folder or the gh-pages worktree")
 	flag.Parse()
 
 	if err := run(*cluster, *version, *out); err != nil {
@@ -45,44 +47,107 @@ func run(cluster, version, site string) error {
 		return errors.New("-cluster is required")
 	}
 	if !semver.IsValid(version) || semver.Canonical(version) != version {
-		return fmt.Errorf("-version %q is not a canonical semantic version like v0.1.0", version)
+		return fmt.Errorf("-version %q is not a canonical semantic version like v0.1.1", version)
 	}
 
-	if err := command(".", "go", "tool", "-modfile=tools/buf.mod", "buf", "generate"); err != nil {
+	goPath := registryHost + "/go/" + cluster
+	gwPath := registryHost + "/gateway/" + cluster
+	// Published versions are immutable: sum.golang.org has already recorded their checksums.
+	for _, p := range []string{goPath, gwPath} {
+		if published(site, p, version) {
+			return fmt.Errorf("%s@%s is already published; release a new version", p, version)
+		}
+	}
+
+	if err := command(".", "go", "tool", "-modfile=tools/buf.mod", "buf", "generate", "--path", protoRoot+"/"+cluster); err != nil {
 		return fmt.Errorf("generate: %w", err)
 	}
 
-	modPath := registryHost + "/go/" + cluster
-	dir := filepath.Join("gen", "go", cluster)
-	if err := makeModule(dir, modPath); err != nil {
-		return fmt.Errorf("module %s: %w", modPath, err)
+	// Go types and gRPC stubs.
+	goDir := filepath.Join("gen", "go", cluster)
+	if err := makeModule(goDir, goPath, nil, nil); err != nil {
+		return fmt.Errorf("module %s: %w", goPath, err)
 	}
-	if err := publishModule(site, dir, modPath, version); err != nil {
-		return fmt.Errorf("publish %s@%s: %w", modPath, version, err)
+
+	// OpenAPI spec with a proper title and version.
+	spec := filepath.Join("gen", "openapi", filepath.Base(protoRoot), cluster, "v1", cluster+"_service.swagger.json")
+	if err := setSpecInfo(spec, cluster+" API", version); err != nil {
+		return fmt.Errorf("openapi: %w", err)
 	}
-	log.Printf("built %s@%s into %s", modPath, version, site)
+
+	// Gateway handlers with the spec embedded. The Go module of this version is not published
+	// yet, so the build takes it from the local folder; the replace is dropped before packing.
+	gwDir := filepath.Join("gen", "gateway", cluster)
+	if err := embedSpec(gwDir, spec, version); err != nil {
+		return fmt.Errorf("embed spec: %w", err)
+	}
+	goAbs, err := filepath.Abs(goDir)
+	if err != nil {
+		return err
+	}
+	if err := makeModule(gwDir, gwPath, map[string]string{goPath: version}, map[string]string{goPath: goAbs}); err != nil {
+		return fmt.Errorf("module %s: %w", gwPath, err)
+	}
+
+	for _, m := range []struct{ dir, path string }{{goDir, goPath}, {gwDir, gwPath}} {
+		if err := publishModule(site, m.dir, m.path, version); err != nil {
+			return fmt.Errorf("publish %s@%s: %w", m.path, version, err)
+		}
+	}
+	if err := publishSpec(site, cluster, version, spec); err != nil {
+		return fmt.Errorf("publish spec: %w", err)
+	}
+
+	log.Printf("built %s, %s and the OpenAPI spec at %s into %s", goPath, gwPath, version, site)
 	return nil
 }
 
 // makeModule turns a directory of generated code into a Go module with the given path.
-func makeModule(dir, modPath string) error {
+// require pins dependencies; replace points some of them to local folders for this build only.
+func makeModule(dir, modPath string, require, replace map[string]string) error {
 	for _, f := range []string{"go.mod", "go.sum"} {
 		if err := os.Remove(filepath.Join(dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
-	if err := command(dir, "go", "mod", "init", modPath); err != nil {
-		return err
+	steps := [][]string{
+		{"mod", "init", modPath},
+		{"mod", "edit", "-go=" + goVersion},
 	}
-	if err := command(dir, "go", "mod", "edit", "-go="+goVersion); err != nil {
-		return err
+	for p, v := range require {
+		steps = append(steps, []string{"mod", "edit", "-require=" + p + "@" + v})
 	}
-	return command(dir, "go", "mod", "tidy")
+	for p, d := range replace {
+		steps = append(steps, []string{"mod", "edit", "-replace=" + p + "=" + d})
+	}
+	steps = append(steps, []string{"mod", "tidy"}, []string{"build", "./..."})
+	for p := range replace {
+		steps = append(steps, []string{"mod", "edit", "-dropreplace=" + p})
+	}
+	for _, s := range steps {
+		if err := command(dir, "go", s...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// published reports whether modPath@version is already in the registry's version list.
+func published(site, modPath, version string) bool {
+	escPath, err := module.EscapePath(modPath)
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(site, "go", filepath.FromSlash(escPath), "@v", "list"))
+	if err != nil {
+		return false
+	}
+	return slices.Contains(strings.Fields(string(data)), version)
 }
 
 // publishModule writes one module version in the GOPROXY layout
 // (<site>/go/<module path>/@v/{list,<v>.info,<v>.mod,<v>.zip}) and the go-import page
-// (<site>/go/<cluster>/index.html) that points the go command to that tree.
+// (<site>/<path without host>/index.html) that points the go command to that tree.
 func publishModule(site, dir, modPath, version string) error {
 	escPath, err := module.EscapePath(modPath)
 	if err != nil {
@@ -140,6 +205,97 @@ func publishModule(site, dir, modPath, version string) error {
 	return os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(page), 0o644)
 }
 
+// setSpecInfo fills info.title and info.version, which protoc-gen-openapiv2
+// leaves as the proto file name and "version not set".
+func setSpecInfo(file, title, version string) error {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	var spec map[string]any
+	if err := json.Unmarshal(b, &spec); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	info, _ := spec["info"].(map[string]any)
+	if info == nil {
+		info = map[string]any{}
+		spec["info"] = info
+	}
+	info["title"] = title
+	info["version"] = version
+	out, err := json.MarshalIndent(spec, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, append(out, '\n'), 0o644)
+}
+
+// embedSpec puts the OpenAPI spec into the gateway package together with the contract version,
+// so a gateway gets routes and their documentation from one dependency and they cannot drift apart.
+func embedSpec(gwDir, spec, version string) error {
+	b, err := os.ReadFile(spec)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(spec)
+	if err := os.WriteFile(filepath.Join(gwDir, name), b, 0o644); err != nil {
+		return err
+	}
+	pkg, err := goPackageName(gwDir)
+	if err != nil {
+		return err
+	}
+	src := fmt.Sprintf(`// Code generated by tools/release. DO NOT EDIT.
+
+package %s
+
+import _ "embed"
+
+// Version is the contract version this package was generated from.
+const Version = %q
+
+// OpenAPISpec is the OpenAPI (Swagger 2.0) specification of the REST API
+// served by this package's handlers.
+//
+//go:embed %s
+var OpenAPISpec []byte
+`, pkg, version, name)
+	return os.WriteFile(filepath.Join(gwDir, "openapi.go"), []byte(src), 0o644)
+}
+
+// goPackageName returns the package name used by the Go files in dir.
+func goPackageName(dir string) (string, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return "", err
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return "", err
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if name, ok := strings.CutPrefix(strings.TrimSpace(line), "package "); ok {
+				return strings.TrimSpace(name), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("no Go package clause in %s", dir)
+}
+
+// publishSpec stores the spec at <site>/openapi/<cluster>/<version>.json for frontend code generation.
+func publishSpec(site, cluster, version, spec string) error {
+	dir := filepath.Join(site, "openapi", cluster)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	b, err := os.ReadFile(spec)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, version+".json"), b, 0o644)
+}
+
 // addToList adds version to the @v/list file, keeping it sorted and free of duplicates.
 func addToList(path, version string) error {
 	var versions []string
@@ -147,9 +303,7 @@ func addToList(path, version string) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	for _, v := range strings.Fields(string(data)) {
-		versions = append(versions, v)
-	}
+	versions = append(versions, strings.Fields(string(data))...)
 	if !slices.Contains(versions, version) {
 		versions = append(versions, version)
 	}
