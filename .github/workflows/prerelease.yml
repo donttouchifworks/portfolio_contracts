@@ -80,7 +80,13 @@ jobs:
       - name: Build the packages into the registry
         run: |
           for r in $RELEASES; do
-            go run ./tools/release -cluster "${r%%=*}" -version "${r#*=}" -out site
+            cluster=${r%%=*} version=${r#*=}
+            # A re-run after a failed deploy finds the version already committed: deploy it as it is.
+            if grep -qx "$version" "site/go/contracts.lavrentiev.cloud/go/$cluster/@v/list" 2>/dev/null; then
+              echo "$cluster $version is already in the registry branch"
+              continue
+            fi
+            go run ./tools/release -cluster "$cluster" -version "$version" -out site
           done
 
       - name: Commit the registry
@@ -89,8 +95,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Prerelease $RELEASES"
-          git push
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit"
+          else
+            git commit -m "Prerelease $RELEASES"
+            git push
+          fi
 
       - uses: actions/upload-pages-artifact@v5
         with:

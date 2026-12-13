@@ -133,6 +133,7 @@ jobs:
       - name: Tag the releases
         run: |
           for r in $RELEASES; do
-            git tag "${r%%=*}/${r#*=}"
+            tag="${r%%=*}/${r#*=}"
+            git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git tag "$tag"
           done
           git push origin --tags
