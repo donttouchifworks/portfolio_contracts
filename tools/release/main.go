@@ -58,6 +58,9 @@ func run(cluster, version, site string) error {
 			return fmt.Errorf("%s@%s is already published; release a new version", p, version)
 		}
 	}
+	if err := os.RemoveAll("gen"); err != nil {
+		return fmt.Errorf("clean gen: %w", err)
+	}
 
 	if err := command(".", "go", "tool", "-modfile=tools/buf.mod", "buf", "generate", "--path", protoRoot+"/"+cluster); err != nil {
 		return fmt.Errorf("generate: %w", err)
@@ -70,7 +73,7 @@ func run(cluster, version, site string) error {
 	}
 
 	// OpenAPI spec with a proper title and version.
-	spec := filepath.Join("gen", "openapi", filepath.Base(protoRoot), cluster, "v1", cluster+"_service.swagger.json")
+	spec := filepath.Join("gen", "openapi", filepath.Base(protoRoot), cluster, "v1", cluster+"_service.openapi.json")
 	if err := setSpecInfo(spec, cluster+" API", version); err != nil {
 		return fmt.Errorf("openapi: %w", err)
 	}
@@ -205,8 +208,8 @@ func publishModule(site, dir, modPath, version string) error {
 	return os.WriteFile(filepath.Join(pageDir, "index.html"), []byte(page), 0o644)
 }
 
-// setSpecInfo fills info.title and info.version, which protoc-gen-openapiv2
-// leaves as the proto file name and "version not set".
+// setSpecInfo fills info.title and info.version, which the generator does not set
+// from the release (title and version come from this tool, not from the proto files).
 func setSpecInfo(file, title, version string) error {
 	b, err := os.ReadFile(file)
 	if err != nil {

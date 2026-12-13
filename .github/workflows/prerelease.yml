@@ -1,0 +1,112 @@
+name: prerelease
+
+# Every push to a branch other than main publishes <next patch>-<branch>.<N> of the touched
+# clusters, so consumer branches can try the contract before it is released.
+on:
+  push:
+    branches-ignore: [main, gh-pages]
+    paths:
+      - proto/**
+      - buf.yaml
+      - buf.lock
+      - buf.gen.yaml
+      - go.mod
+      - go.sum
+      - tools/release/**
+      - scripts/**                         # the release logic itself
+      - .github/workflows/prerelease.yml
+  workflow_dispatch:                       # run by hand for a branch when needed
+
+# Shared with the release workflow: each run rewrites the version lists in the registry.
+concurrency:
+  group: registry
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # push gh-pages
+  pages: write
+  id-token: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # tags and main for the version and the diff
+      - name: Check out the registry (gh-pages)
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      - id: plan
+        name: Work out clusters and versions
+        run: |
+          branch=$(echo "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+          releases=""
+          for cluster in $(./scripts/changed-clusters.sh "$(git merge-base origin/main HEAD)"); do
+            base=$(./scripts/next-version.sh "$cluster" patch)
+            list="site/go/contracts.lavrentiev.cloud/go/$cluster/@v/list"
+            built=$(grep -c "^$base-$branch\." "$list" 2>/dev/null || true)
+            build=$(( ${built:-0} + 1 ))
+            releases+="$cluster=$base-$branch.$build "
+          done
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          echo "Prereleases: ${releases:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Skipped (and shown as skipped) when the branch changes no cluster.
+  publish:
+    needs: plan
+    if: needs.plan.outputs.releases != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      RELEASES: ${{ needs.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the registry (gh-pages)
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build the packages into the registry
+        run: |
+          for r in $RELEASES; do
+            cluster=${r%%=*} version=${r#*=}
+            # A re-run after a failed deploy finds the version already committed: deploy it as it is.
+            if grep -qx "$version" "site/go/contracts.lavrentiev.cloud/go/$cluster/@v/list" 2>/dev/null; then
+              echo "$cluster $version is already in the registry branch"
+              continue
+            fi
+            go run ./tools/release -cluster "$cluster" -version "$version" -out site
+          done
+
+      - name: Commit the registry
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit"
+          else
+            git commit -m "Prerelease $RELEASES"
+            git push
+          fi
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: Check the publication
+        run: ./scripts/check-publication.sh $RELEASES
