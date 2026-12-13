@@ -1,0 +1,60 @@
+name: prerelease
+
+# Every push to a branch other than main publishes <next patch>-<branch>.<N> of the touched
+# clusters, so consumer branches can try the contract before it is released.
+on:
+  push:
+    branches-ignore: [main, gh-pages]
+    paths:
+      - proto/**
+      - buf.yaml
+      - buf.lock
+      - buf.gen.yaml
+      - go.mod
+      - go.sum
+      - tools/release/**
+      - scripts/**                         # the release logic itself
+      - .github/workflows/prerelease.yml
+  workflow_dispatch:                       # run by hand for a branch when needed
+
+# Shared with the release workflow: each run rewrites the version lists in the registry.
+concurrency:
+  group: registry
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # push gh-pages
+  pages: write
+  id-token: write
+
+jobs:
+  prerelease:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      REGISTRY: https://contracts.lavrentiev.cloud
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # tags and main for the version and the diff
+      - name: Check out the registry (gh-pages)
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - id: plan
+        name: Work out clusters and versions
+        run: |
+          branch=$(echo "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+          releases=""
+          for cluster in $(./scripts/changed-clusters.sh "$(git merge-base origin/main HEAD)"); do
+            base=$(./scripts/next-version.sh "$cluster" patch)
+            list="site/go/contracts.lavrentiev.cloud/go/$cluster/@v/list"
+            n=$(grep -c "^$base-$branch\." "$list" 2>/dev/null || true)
+            releases+="$cluster=$base-$branch.$(( ${n:-0} +

@@ -12,11 +12,11 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # buf breaking needs the base branch history
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -34,6 +34,10 @@ jobs:
         run: |
           git fetch --no-tags origin "$BASE:$BASE"
           go tool -modfile=tools/buf.mod buf breaking --against ".git#branch=$BASE"
+
+      # The release scripts decide versions and check publications: catch mistakes before a release.
+      - name: Shell scripts
+        run: shellcheck scripts/*.sh
 
       - name: Generate
         run: make generate

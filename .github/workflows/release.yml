@@ -1,0 +1,138 @@
+name: release
+
+# A merge to main proposes the next versions; publishing waits for approval in the
+# "release" environment. The level comes from the merged PR's release:* label.
+on:
+  push:
+    branches: [main]
+    paths:
+      - proto/**
+      - buf.yaml
+      - buf.lock
+      - buf.gen.yaml
+      - go.mod
+      - go.sum
+      - tools/release/**
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Release every cluster with this level (overrides the PR label)
+        type: choice
+        options: [patch, minor, major]
+
+permissions:
+  contents: write       # push gh-pages and tags
+  pages: write
+  id-token: write
+  pull-requests: read   # read the merged PR's labels
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - id: plan
+        name: Propose versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEVEL_INPUT: ${{ inputs.level }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ -n "$LEVEL_INPUT" ]]; then
+            level=$LEVEL_INPUT
+            clusters=$(ls proto/portfolio)
+          else
+            labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].labels[].name')
+            level=$(grep -oE '^release:(patch|minor|major)$' <<<"$labels" | head -n1 | cut -d: -f2 || true)
+            if [[ -z "$level" ]]; then
+              echo "::error::Add release:patch, release:minor or release:major to the merged PR, then re-run this workflow"
+              exit 1
+            fi
+            clusters=$(./scripts/changed-clusters.sh "$BEFORE")
+          fi
+          releases=""
+          for cluster in $clusters; do
+            version=$(./scripts/next-version.sh "$cluster" "$level")
+            releases+="$cluster=$version "
+            last=$(git tag --list "$cluster/v*" --sort=-v:refname | grep -v -- '-' | head -n1 || true)
+            if [[ "$level" == "patch" && -n "$last" ]] && \
+               ! go tool -modfile=tools/buf.mod buf breaking --path "proto/portfolio/$cluster" --against ".git#tag=$last" >/dev/null 2>&1; then
+              echo "::warning::$cluster has breaking changes since $last, but the level is patch"
+            fi
+          done
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Proposed release ($level)"
+            for r in $releases; do echo "- \`${r%%=*}\` → **${r#*=}**"; done
+            echo
+            echo "Approve the \`release\` environment to publish, or reject and fix the label."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  approve:
+    needs: plan
+    if: needs.plan.outputs.releases != ''
+    runs-on: ubuntu-latest
+    environment: release   # waits here for a required reviewer
+    steps:
+      - run: echo "Approved ${{ needs.plan.outputs.releases }}"
+
+  publish:
+    needs: [plan, approve]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: registry
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      RELEASES: ${{ needs.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check out the registry (gh-pages)
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build the packages into the registry
+        run: |
+          for r in $RELEASES; do
+            go run ./tools/release -cluster "${r%%=*}" -version "${r#*=}" -out site
+          done
+      - name: Commit the registry
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release $RELEASES"
+          git push
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: Check the publication
+        run: ./scripts/check-publication.sh $RELEASES
+
+      - name: Tag the releases
+        run: |
+          for r in $RELEASES; do
+            git tag "${r%%=*}/${r#*=}"
+          done
+          git push origin --tags
