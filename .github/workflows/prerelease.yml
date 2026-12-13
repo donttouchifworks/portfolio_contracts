@@ -56,5 +56,9 @@ jobs:
           for cluster in $(./scripts/changed-clusters.sh "$(git merge-base origin/main HEAD)"); do
             base=$(./scripts/next-version.sh "$cluster" patch)
             list="site/go/contracts.lavrentiev.cloud/go/$cluster/@v/list"
-            n=$(grep -c "^$base-$branch\." "$list" 2>/dev/null || true)
-            releases+="$cluster=$base-$branch.$(( ${n:-0} +
+            built=$(grep -c "^$base-$branch\." "$list" 2>/dev/null || true)
+            build=$(( ${built:-0} + 1 ))
+            releases+="$cluster=$base-$branch.$build "
+          done
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          echo "Prereleases: ${releases:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
