@@ -1,0 +1,356 @@
+{
+  "components": {
+    "schemas": {
+      "google.rpc.Status": {
+        "description": "The Status type defines a logical error model suitable for different programming environments.",
+        "properties": {
+          "code": {
+            "description": "The status code, which should be an enum value of google.rpc.Code.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "details": {
+            "description": "A list of messages that carry the error details.",
+            "items": {
+              "additionalProperties": true,
+              "properties": {
+                "@type": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "message": {
+            "description": "A developer-facing error message.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "portfolio.content_admin.v1.CreateTechnologyResponse": {
+        "properties": {
+          "technology": {
+            "$ref": "#/components/schemas/portfolio.content_admin.v1.Technology"
+          }
+        },
+        "type": "object"
+      },
+      "portfolio.content_admin.v1.DeleteTechnologyResponse": {
+        "type": "object"
+      },
+      "portfolio.content_admin.v1.GetTechnologyResponse": {
+        "properties": {
+          "technology": {
+            "$ref": "#/components/schemas/portfolio.content_admin.v1.Technology"
+          }
+        },
+        "type": "object"
+      },
+      "portfolio.content_admin.v1.ListTechnologiesResponse": {
+        "properties": {
+          "technologies": {
+            "items": {
+              "$ref": "#/components/schemas/portfolio.content_admin.v1.Technology"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "portfolio.content_admin.v1.Technology": {
+        "description": "Technology is a language, framework, tool or platform Denys has worked with,\nas the admin sees and edits it.\nValidation rules are enforced by the content service; violations come back as\nINVALID_ARGUMENT with google.rpc.ErrorInfo and google.rpc.BadRequest details.",
+        "properties": {
+          "aliases": {
+            "description": "Other names the agent should recognise, e.g. \"Postgres\", \"PG\". Stored lowercase,\nunique, sorted; an alias equal to the name is dropped.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "categorySlugs": {
+            "description": "Slugs of the categories this technology belongs to, e.g. \"backend\", \"3d-web\".",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createTime": {
+            "format": "date-time",
+            "readOnly": true,
+            "type": "string"
+          },
+          "description": {
+            "description": "What the technology is, one line. Required: the agent must not guess from the name.",
+            "type": "string"
+          },
+          "etag": {
+            "description": "Version token, quoted per RFC 7232, e.g. \"\\\"3\\\"\". Send it back unchanged on update;\na mismatch fails with FAILED_PRECONDITION. No field behavior, per AIP-154.",
+            "type": "string"
+          },
+          "logoPath": {
+            "description": "Logo path in media storage, \"logos/\u003cslug\u003e.svg|png|webp\". Empty if there is no logo.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name, e.g. \"PostgreSQL\", 1-100 characters. Unique case-insensitively,\nalso against the aliases of other technologies.",
+            "type": "string"
+          },
+          "notes": {
+            "description": "Own experience outside employments and projects, with an honest level. Optional.\nTreat as public: anything the agent sees can be extracted from it.",
+            "type": "string"
+          },
+          "slug": {
+            "description": "URL-safe identifier, e.g. \"go\", \"postgresql\": lowercase letters and digits,\nwords separated by single hyphens, at most 64 characters. Unique.",
+            "type": "string"
+          },
+          "updateTime": {
+            "format": "date-time",
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "portfolio.content_admin.v1.UpdateTechnologyResponse": {
+        "properties": {
+          "technology": {
+            "$ref": "#/components/schemas/portfolio.content_admin.v1.Technology"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "content_admin API",
+    "version": "v0.1.2-openapi-v3.3"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/admin/technologies": {
+      "get": {
+        "operationId": "ContentAdminService_ListTechnologies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/portfolio.content_admin.v1.ListTechnologiesResponse"
+                }
+              }
+            },
+            "description": "A successful response."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            },
+            "description": "An unexpected error response."
+          }
+        },
+        "summary": "ListTechnologies returns all technologies, without aliases and categories.",
+        "tags": [
+          "ContentAdminService"
+        ]
+      },
+      "post": {
+        "operationId": "ContentAdminService_CreateTechnology",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/portfolio.content_admin.v1.Technology"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/portfolio.content_admin.v1.CreateTechnologyResponse"
+                }
+              }
+            },
+            "description": "A successful response."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            },
+            "description": "An unexpected error response."
+          }
+        },
+        "tags": [
+          "ContentAdminService"
+        ]
+      }
+    },
+    "/v1/admin/technologies/{slug}": {
+      "delete": {
+        "operationId": "ContentAdminService_DeleteTechnology",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The etag the client read. Delete has no resource body, so it carries its own (AIP-154).",
+            "in": "query",
+            "name": "etag",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/portfolio.content_admin.v1.DeleteTechnologyResponse"
+                }
+              }
+            },
+            "description": "A successful response."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            },
+            "description": "An unexpected error response."
+          }
+        },
+        "summary": "DeleteTechnology fails with FAILED_PRECONDITION while projects or employments use it.",
+        "tags": [
+          "ContentAdminService"
+        ]
+      },
+      "get": {
+        "operationId": "ContentAdminService_GetTechnology",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/portfolio.content_admin.v1.GetTechnologyResponse"
+                }
+              }
+            },
+            "description": "A successful response."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            },
+            "description": "An unexpected error response."
+          }
+        },
+        "summary": "GetTechnology returns a technology with its aliases and categories.",
+        "tags": [
+          "ContentAdminService"
+        ]
+      },
+      "patch": {
+        "operationId": "ContentAdminService_UpdateTechnology",
+        "parameters": [
+          {
+            "description": "Current slug. technology.slug may carry a new one when \"slug\" is in update_mask.",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Fields to change, e.g. [\"notes\", \"aliases\"]; \"*\" replaces every editable field.",
+            "in": "query",
+            "name": "updateMask",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/portfolio.content_admin.v1.Technology"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/portfolio.content_admin.v1.UpdateTechnologyResponse"
+                }
+              }
+            },
+            "description": "A successful response."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            },
+            "description": "An unexpected error response."
+          }
+        },
+        "summary": "UpdateTechnology changes the fields named in update_mask.",
+        "tags": [
+          "ContentAdminService"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "description": "ContentAdminService edits the portfolio content. Only the admin calls it,\nthrough gateway-admin; it is never exposed to the public.",
+      "name": "ContentAdminService"
+    }
+  ]
+}
