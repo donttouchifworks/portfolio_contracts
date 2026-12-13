@@ -28,13 +28,10 @@ permissions:
   id-token: write
 
 jobs:
-  prerelease:
+  plan:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    env:
-      REGISTRY: https://contracts.lavrentiev.cloud
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,10 +41,6 @@ jobs:
         with:
           ref: gh-pages
           path: site
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-
       - id: plan
         name: Work out clusters and versions
         run: |
@@ -62,3 +55,48 @@ jobs:
           done
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
           echo "Prereleases: ${releases:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Skipped (and shown as skipped) when the branch changes no cluster.
+  publish:
+    needs: plan
+    if: needs.plan.outputs.releases != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      RELEASES: ${{ needs.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the registry (gh-pages)
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build the packages into the registry
+        run: |
+          for r in $RELEASES; do
+            go run ./tools/release -cluster "${r%%=*}" -version "${r#*=}" -out site
+          done
+
+      - name: Commit the registry
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Prerelease $RELEASES"
+          git push
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: Check the publication
+        run: ./scripts/check-publication.sh $RELEASES
