@@ -13,6 +13,8 @@ on:
       - go.mod
       - go.sum
       - tools/release/**
+      - npm/**                    # the npm package build is part of every release
+      - scripts/npm-package.sh
   workflow_dispatch:
     inputs:
       level:
@@ -110,7 +112,13 @@ jobs:
       - name: Build the packages into the registry
         run: |
           for r in $RELEASES; do
-            go run ./tools/release -cluster "${r%%=*}" -version "${r#*=}" -out site
+            cluster=${r%%=*} version=${r#*=}
+            # A re-run after a failed deploy finds the version already committed: deploy it as it is.
+            if grep -qx "$version" "site/go/contracts.lavrentiev.cloud/go/$cluster/@v/list" 2>/dev/null; then
+              echo "$cluster $version is already in the registry branch"
+              continue
+            fi
+            go run ./tools/release -cluster "$cluster" -version "$version" -out site
           done
       - name: Commit the registry
         working-directory: site
@@ -118,8 +126,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Release $RELEASES"
-          git push
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit"
+          else
+            git commit -m "Release $RELEASES"
+            git push
+          fi
 
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -137,3 +149,32 @@ jobs:
             git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git tag "$tag"
           done
           git push origin --tags
+
+  # The TypeScript types on npm, built from the spec the registry now serves.
+  npm:
+    needs: [plan, publish]
+    runs-on: ubuntu-latest
+    # Bound to the trusted publisher on npmjs.com; the environment only allows main.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for npm trusted publishing
+    env:
+      RELEASES: ${{ needs.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the registry (gh-pages)
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      # No registry-url: it would write an .npmrc with a token that takes precedence over OIDC.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: npm/package.json
+          cache: npm
+          cache-dependency-path: npm/package-lock.json
+      - name: Publish to npm
+        run: |
+          npm ci --prefix npm
+          ./scripts/npm-publish.sh latest $RELEASES

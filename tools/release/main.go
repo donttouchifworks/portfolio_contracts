@@ -257,7 +257,7 @@ import _ "embed"
 // Version is the contract version this package was generated from.
 const Version = %q
 
-// OpenAPISpec is the OpenAPI (Swagger 2.0) specification of the REST API
+// OpenAPISpec is the OpenAPI 3.1 specification of the REST API
 // served by this package's handlers.
 //
 //go:embed %s
