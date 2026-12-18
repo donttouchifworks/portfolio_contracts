@@ -11,8 +11,9 @@ for r in "$@"; do
   cluster=${r%%=*}
   version=${r#*=}
   for kind in go gateway; do
-    curl -fsS --retry "$RETRIES" --retry-delay "$RETRY_DELAY_SECONDS" --retry-all-errors \
-      "$REGISTRY/go/contracts.lavrentiev.cloud/$kind/$cluster/@v/list" | grep -qx "$version" \
+    list=$(curl -fsS --retry "$RETRIES" --retry-delay "$RETRY_DELAY_SECONDS" --retry-all-errors \
+      "$REGISTRY/go/contracts.lavrentiev.cloud/$kind/$cluster/@v/list")
+    grep -qx "$version" <<<"$list" \
       || { echo "::error::$kind/$cluster@$version is not in the registry"; exit 1; }
   done
   curl -fsS "$REGISTRY/openapi/$cluster/$version.json" | jq -e --arg v "$version" '.info.version == $v' >/dev/null \

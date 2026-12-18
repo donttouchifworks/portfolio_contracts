@@ -41,3 +41,20 @@ jobs:
 
       - name: Generate
         run: make generate
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: npm/package.json
+          cache: npm
+          cache-dependency-path: npm/package-lock.json
+
+      # Releases build the npm packages from the published spec: try the same build on every PR.
+      - name: npm packages
+        run: |
+          npm ci --prefix npm
+          site=$(mktemp -d)
+          for cluster in $(ls proto/portfolio); do
+            mkdir -p "$site/openapi/$cluster"
+            cp "gen/openapi/portfolio/$cluster/v1/${cluster}_service.openapi.json" "$site/openapi/$cluster/v0.0.0-ci.json"
+            ./scripts/npm-package.sh "$cluster" v0.0.0-ci "$site" "$(mktemp -d)"
+          done
