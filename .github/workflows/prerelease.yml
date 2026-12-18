@@ -13,6 +13,7 @@ on:
       - go.mod
       - go.sum
       - tools/release/**
+      - npm/**                             # the npm package build
       - scripts/**                         # the release logic itself
       - .github/workflows/prerelease.yml
   workflow_dispatch:                       # run by hand for a branch when needed
@@ -110,3 +111,30 @@ jobs:
 
       - name: Check the publication
         run: ./scripts/check-publication.sh $RELEASES
+
+  # Branch builds of the npm types under dist-tag next, so `npm install` never picks them by default.
+  npm:
+    needs: [plan, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for npm trusted publishing
+    env:
+      RELEASES: ${{ needs.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the registry (gh-pages)
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      # No registry-url: it would write an .npmrc with a token that takes precedence over OIDC.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: npm/package.json
+          cache: npm
+          cache-dependency-path: npm/package-lock.json
+      - name: Publish to npm
+        run: |
+          npm ci --prefix npm
+          ./scripts/npm-publish.sh next $RELEASES
