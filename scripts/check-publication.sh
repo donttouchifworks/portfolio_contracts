@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that every <cluster>=<version> argument is served by the registry:
-# both Go modules in their version lists and the OpenAPI spec with that version.
+# both Go modules in their version lists, the OpenAPI spec with that version and the schema image.
 set -euo pipefail
 
 readonly REGISTRY=${REGISTRY:-https://contracts.lavrentiev.cloud}
@@ -18,5 +18,7 @@ for r in "$@"; do
   done
   curl -fsS "$REGISTRY/openapi/$cluster/$version.json" | jq -e --arg v "$version" '.info.version == $v' >/dev/null \
     || { echo "::error::openapi/$cluster/$version.json is missing or has another version"; exit 1; }
+  curl -fsS -o /dev/null "$REGISTRY/schema/$cluster/$version.binpb" \
+    || { echo "::error::schema/$cluster/$version.binpb is missing"; exit 1; }
   echo "$cluster $version is published"
 done

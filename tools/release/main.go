@@ -101,6 +101,16 @@ func run(cluster, version, site string) error {
 		return fmt.Errorf("publish spec: %w", err)
 	}
 
+	if err := publishSpec(site, cluster, version, spec); err != nil {
+		return fmt.Errorf("publish spec: %w", err)
+	}
+
+	if err := publishSchema(site, cluster, version); err != nil {
+		return fmt.Errorf("publish schema: %w", err)
+	}
+
+	log.Printf("built %s, %s, the OpenAPI spec and the schema at %s into %s", goPath, gwPath, version, site)
+
 	log.Printf("built %s, %s and the OpenAPI spec at %s into %s", goPath, gwPath, version, site)
 	return nil
 }
@@ -297,6 +307,18 @@ func publishSpec(site, cluster, version, spec string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, version+".json"), b, 0o644)
+}
+
+// publishSchema stores a buf image of the cluster at <site>/schema/<cluster>/<version>.binpb:
+// its proto files compiled with their imports and comments, so code generators (the npm
+// package's protobuf-es schema) work from what the registry serves, without proto sources.
+func publishSchema(site, cluster, version string) error {
+	dir := filepath.Join(site, "schema", cluster)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	image := filepath.Join(dir, version+".binpb")
+	return command(".", "go", "tool", "-modfile=tools/buf.mod", "buf", "build", "--path", protoRoot+"/"+cluster, "-o", image)
 }
 
 // addToList adds version to the @v/list file, keeping it sorted and free of duplicates.
